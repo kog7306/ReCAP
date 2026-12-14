@@ -1,6 +1,6 @@
 # ReCAP — Response-first, Coverage-aware Patrol
 
-[한국어 사용 설명서](docs/MANUAL_KO.md) · [Python example](examples/run_team.py) · [Policy reference](docs/POLICY.md)
+[Python example](examples/run_team.py) · [Policy reference](docs/POLICY.md)
 
 ReCAP is a rule-based Blue team for the [CAGE Challenge 4 Enterprise simulator](https://github.com/cage-challenge/cage-challenge-4). Each of five defenders responds to local evidence, reserves time to reopen required communication paths, and uses eligible idle decisions for inspection. Patrol prioritizes uninspected hosts and then the oldest completed inspection.
 
