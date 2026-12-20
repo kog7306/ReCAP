@@ -13,6 +13,42 @@ class Results(unittest.TestCase):
         cls.runs = study.validate_inputs()
         cls.primary, cls.independent, cls.means = study.summarize(cls.runs)
 
+    def test_direct_only_estimates(self):
+        direct, profile, _ = study.integrated(self.runs)
+        self.assertEqual(direct.shape[0], 192)
+        self.assertEqual(profile.shape[0], 499)
+        table = study.integrated_contrast(self.primary, direct)
+        self.assertEqual(table.family.tolist(), [2, 2, 1, 1])
+        np.testing.assert_allclose(
+            table.estimate, [47.265625, 9.163117902, -94.01041667, 5.84375], atol=1e-7
+        )
+        np.testing.assert_allclose(
+            table.lower, [24.8481359, 6.6754830, -119.4424029, 4.6161221], atol=1e-7
+        )
+        np.testing.assert_allclose(
+            table.upper, [69.6831141, 11.6507528, -68.5784304, 7.0713779], atol=1e-7
+        )
+
+    def test_coverage_and_joint_outcomes(self):
+        direct, profile, joint = study.integrated(self.runs)
+        sensitivity = study.availability_sensitivity(self.primary, direct)
+        self.assertTrue(sensitivity.lower.gt(0).all())
+        self.assertAlmostEqual(
+            sensitivity.estimate.iloc[0] - sensitivity.estimate.iloc[1], 100 / (192 * 499)
+        )
+        self.assertEqual(direct.unknown.sum(), 1)
+        self.assertEqual(direct.loc["TEST121", "unknown"], 1)
+        self.assertEqual(joint.tick.tolist(), [167, 334, 499])
+        self.assertEqual(joint.direct_joint_n.tolist(), [99, 79, 56])
+        self.assertEqual(joint.recap_joint_n.tolist(), [111, 103, 100])
+        self.assertEqual(joint.difference_n.tolist(), [12, 24, 44])
+        for name, free, up in [("direct", 115, 138), ("recap", 168, 192)]:
+            self.assertEqual(profile[name + "_event_free_n"].iloc[-1], free)
+            self.assertEqual(profile[name + "_available_n"].iloc[-1], up)
+            self.assertTrue(profile[name + "_joint_n"].is_monotonic_decreasing)
+            self.assertTrue((profile[name + "_joint_n"] == profile[name + "_joint_upper_n"]).all())
+            self.assertTrue((profile[name + "_joint_n"] <= profile[name + "_available_n"]).all())
+
     def test_paired_intervals(self):
         table = study.table7(self.independent)
         self.assertEqual(len(table), 16)

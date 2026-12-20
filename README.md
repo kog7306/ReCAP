@@ -10,11 +10,13 @@ The package runs on a CPU. It requires no training data, checkpoint or private e
 
 This release accompanies *ReCAP: Evidence-Guided Host Restoration for Attack Delay and Mission Availability*. A successful restoration starts a new evidence cycle while preserving the time of the last completed inspection. The agent can act on a file confirmed after recovery even if it encountered that file in a previous cycle.
 
+The policy version remains 1.1.0. The accompanying analysis on this branch also covers the Direct only baseline and mission continuity in the final paper. Use this branch for those results. The original v1.1.0 tag predates the added records.
+
 This version also resolves a previously unidentified source zone when a new scan matches exactly one direction in the owner's public action labels. The decision uses the same priority, freshness and mission-traffic rules as the other direction evidence. Version 1.0.0 omitted this step. The [policy reference](docs/POLICY.md) describes how to reproduce the earlier behavior.
 
 | Task | Inputs | Instructions |
 |---|---|---|
-| Recalculate Tables 7–9 and Figures 2–4 | Included per-episode data, Python 3.12 | [Statistical analysis and plots](reproduction/README.md) |
+| Recalculate Tables 7–9 and Figures 2–5 | Included per-episode data, Python 3.12 | [Statistical analysis and plots](reproduction/README.md) |
 | Check a simulated episode and its actions | Python 3.10, pinned CAGE4 | [Episode checks](#check-reproducibility) |
 | Run the five-agent policy with other seeds | Python 3.10, pinned CAGE4 | [Quick start](#quick-start) |
 
@@ -88,17 +90,19 @@ Run these from the repository root in the simulator environment.
 ```bash
 python -m unittest discover -s tests -v
 PYTHONHASHSEED=0 python scripts/replay.py TEST001
+PYTHONHASHSEED=0 python scripts/replay.py TEST121 --arm DIRECT
 PYTHONHASHSEED=0 python scripts/replay.py R87054
 PYTHONHASHSEED=0 python scripts/replay.py R87061 --arm O0
 PYTHONHASHSEED=0 python scripts/replay.py R87061 --arm HISTORY
 PYTHONHASHSEED=0 python scripts/patrol_checks.py TEST001 --case D8
 ```
 
-Each replay runs 499 transitions and returns a nonzero exit code if a checked outcome or the digest of the five agents' actions and messages differs from the archived record. The observer measures simulator outcomes separately. Its results never enter policy inputs.
+Each replay runs 499 transitions and returns a nonzero exit code if a checked outcome or the digest of the five agents' actions and messages differs from the archived record. For Direct only and ReCAP on the primary seeds, replay also checks availability at every transition. The observer measures simulator outcomes separately. Its results never enter policy inputs.
 
 | Episode | Expected result |
 |---|---|
 | TEST001, ReCAP | Five Block starts, one Allow, 45 Restore starts, reward −100 |
+| TEST121, Direct only | No patrol, 465 confirmed available ticks, 33 unavailable, one unassessed at tick 335 |
 | R87054, ReCAP | Successful Impacts at ticks 110 and 253, nine unavailable ticks |
 | R87061, O0 | Second Impact at tick 298, weighted local-work loss 263 |
 | R87061, History | Second Impact at tick 298, weighted local-work loss 141 |
@@ -115,7 +119,7 @@ PYTHONHASHSEED=0 python -m unittest discover -s tests -p parity_episode.py -v
 
 - **Missing CybORG**. Activate the same virtual environment used for installation, run the setup script and restart Python. An unrelated package with the same import name is incompatible.
 - **Wrong revision or package path**. Use a clean checkout and inspect `python -c "import CybORG; print(CybORG.__file__)"`. An existing `PYTHONPATH` entry may take precedence.
-- **Unexpected regression result**. Verify the Python version, fixed Git revision and three seeds. Run the full test in a new process with `PYTHONHASHSEED=0`. The paper control digests are in [episodes.csv](reproduction/data/episodes.csv). The [legacy fixture](tests/parity_episode.py) has its own digests.
+- **Unexpected regression result**. Verify the Python version, fixed Git revision and three seeds. Run the full test in a new process with `PYTHONHASHSEED=0`. The paper control digests are in [episodes.csv](reproduction/data/episodes.csv) and [direct_only.csv](reproduction/data/direct_only.csv). The [legacy fixture](tests/parity_episode.py) has its own digests.
 - **No GitHub access**. Supply a previously obtained checkout with `--source`. Python package dependencies must also be available locally or from your package index.
 
 ## Repository guide

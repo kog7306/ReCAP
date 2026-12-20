@@ -1,4 +1,4 @@
-"""Recreate Tables 7–9 and Figures 2–4 from the distributed episode records."""
+"""Recreate Tables 7–9 and Figures 2–5 from the distributed episode records."""
 
 import argparse
 import hashlib
@@ -106,6 +106,103 @@ def paired_interval(delta, family=1, alpha=0.05):
     center = np.mean(delta)
     half = t.ppf(1 - alpha / (2 * family), n - 1) * np.std(delta, ddof=1) / np.sqrt(n)
     return dict(estimate=center, lower=center - half, upper=center + half)
+
+
+def integrated(runs):
+    """Compare Direct only and ReCAP on the same primary seeds (Table 7, Figure 2)."""
+    recap = (
+        runs.loc[runs.cohort.eq("primary") & runs.arm.eq("O1")].set_index("seed_id").sort_index()
+    )
+    direct = (
+        pd.read_csv(DATA / "direct_only.csv", float_precision="round_trip")
+        .set_index("seed_id")
+        .sort_index()
+    )
+    require(
+        direct.index.equals(recap.index) and direct.reset.equals(recap.reset),
+        "Unpaired Direct only records.",
+    )
+    paths = pd.read_csv(DATA / "availability_paths.csv", dtype=str)
+    require(
+        len(paths) == 2 * len(recap) and set(paths.arm) == {"DIRECT", "O1"}, "Invalid path roster."
+    )
+    ticks = np.arange(1, HORIZON + 1)
+    series = {"tick": ticks}
+    for arm, name, frame in [("DIRECT", "direct", direct), ("O1", "recap", recap)]:
+        traces = paths.loc[paths.arm.eq(arm)].set_index("seed_id").sort_index()
+        require(traces.index.equals(recap.index), "Mismatched path identifiers.")
+        require(traces.path.str.fullmatch(r"[01?]{499}").all(), "Invalid availability path.")
+        status = np.array([list(path) for path in traces.path])
+        up = status == "1"
+        require(
+            np.array_equal((status == "?").sum(axis=1), frame.unknown), "Unknown count mismatch."
+        )
+        require(
+            np.allclose(up.mean(axis=1) * 100, frame.availability, atol=1e-8, rtol=0),
+            "Uptime mismatch.",
+        )
+        if arm == "DIRECT":
+            require(np.array_equal(up.sum(axis=1), direct.uptime), "Direct uptime mismatch.")
+        # A success at tick 499 and censoring give the same RMST but different event counts.
+        require(
+            frame.second_event.isin([0, 1]).all() and frame.rmst2.between(1, HORIZON).all(),
+            "Invalid second Impact status or time.",
+        )
+        when = np.where(frame.second_event == 1, frame.rmst2, HORIZON + 1)
+        free = when[:, None] > ticks
+        require(np.array_equal(np.minimum(when, HORIZON), frame.rmst2), "Invalid censoring.")
+        series[name + "_event_free_n"] = free.sum(axis=0)
+        series[name + "_available_n"] = up.sum(axis=0)
+        # A confirmed earlier outage fixes the joint outcome even if a later tick is missing.
+        series[name + "_joint_n"] = (np.logical_and.accumulate(up, axis=1) & free).sum(axis=0)
+        series[name + "_joint_upper_n"] = (
+            np.logical_and.accumulate(status != "0", axis=1) & free
+        ).sum(axis=0)
+
+    profile = pd.DataFrame(series)
+    rq2 = profile.loc[profile.tick.isin([167, 334, HORIZON]), ["tick"]].copy()
+    rq2["n"] = len(recap)
+    for name in ["direct", "recap"]:
+        for suffix in ["_joint_n", "_joint_upper_n"]:
+            rq2[name + suffix] = profile[name + suffix]
+        rq2[name + "_joint_pct"] = 100 * rq2[name + "_joint_n"] / len(recap)
+    rq2["difference_n"] = rq2.recap_joint_n - rq2.direct_joint_n
+    rq2["difference_pp"] = 100 * rq2.difference_n / len(recap)
+    return direct, profile, rq2.reset_index(drop=True)
+
+
+def integrated_contrast(primary, direct):
+    """Paired estimates with simultaneous coverage for delay and availability only."""
+    rows = []
+    for metric in METRICS:
+        family = 2 if metric in ("rmst2", "availability") else 1
+        delta = (primary.loc["O1", metric] - direct[metric]).to_numpy()
+        ci90 = paired_interval(delta, alpha=0.10)
+        rows.append(
+            dict(
+                arm="O1",
+                reference="DIRECT",
+                metric=metric,
+                n=len(delta),
+                family=family,
+                **paired_interval(delta, family),
+                lower90=ci90["lower"],
+                upper90=ci90["upper"],
+            )
+        )
+    return pd.DataFrame(rows)
+
+
+def availability_sensitivity(primary, direct):
+    """Report both limits for ReCAP minus Direct only, with paired intervals."""
+    rows = []
+    for assumption, count in [
+        ("unavailable", direct.uptime),
+        ("available", direct.uptime + direct.unknown),
+    ]:
+        delta = primary.loc["O1", "availability"] - 100 * count / HORIZON
+        rows.append(dict(missing_as=assumption, **paired_interval(delta.to_numpy(), family=2)))
+    return pd.DataFrame(rows)
 
 
 def table7(panel):
@@ -386,11 +483,25 @@ def main():
     require(out != DATA and DATA not in out.parents, "Choose an output directory outside data/.")
     runs = validate_inputs()
     primary, independent, summary = summarize(runs)
+    direct, profile, rq2 = integrated(runs)
+    comparison = integrated_contrast(primary, direct)
     deltas, mixtures, costs, fixed = table8(independent)
     curves = incidence_curves(runs.loc[runs.cohort.eq("independent")], mixtures)
     checks = auxiliary(runs, independent, summary)
     outputs = {
-        "table7": table7(independent),
+        "table7": pd.concat([comparison, table7(independent)], ignore_index=True),
+        "figure2": profile[
+            [
+                "tick",
+                "direct_event_free_n",
+                "direct_available_n",
+                "recap_event_free_n",
+                "recap_available_n",
+            ]
+        ],
+        "continuity": profile,
+        "availability_sensitivity": availability_sensitivity(primary, direct),
+        "rq2": rq2,
         "table8": deltas,
         "table9": table9(primary).reset_index(),
         "means": summary.reset_index(),
@@ -409,8 +520,10 @@ def main():
     if not args.tables_only:
         from figures import render
 
-        render(out, summary, mixtures, curves)
-    print(f"Verified {len(runs):,} records on 192 primary and 320 independent seeds.")
+        render(out, profile, summary, mixtures, curves)
+    print(
+        f"Verified {len(runs):,} records and {len(direct)} Direct only episodes on 192 primary and 320 independent seeds."
+    )
     print(f"Saved results to {out}")
 
 
