@@ -102,7 +102,12 @@ class DefenderAgent:
 class ReCAPTeam:
     """Manage a single episode. Build a fresh team before each reset."""
 
-    def __init__(self, env, *, policy_seed, episode_id="recap", horizon=500, base_seed=None):
+    def __init__(
+        self, env, *, policy_seed, episode_id="recap", horizon=500, base_seed=None, source_zone=True
+    ):
+        if type(source_zone) is not bool:
+            raise ValueError("source_zone must be a boolean")
+        self.source_zone = source_zone
         if type(horizon) is not int or not 3 <= horizon <= 500:
             raise ValueError("The CAGE4 horizon must be an integer between 3 and 500")
         if type(policy_seed) is not int or (base_seed is not None and type(base_seed) is not int):
@@ -126,6 +131,14 @@ class ReCAPTeam:
     def reset(self, seed=None):
         """Reset the simulator and return the five Blue observations."""
         observations, _ = self.wrapper.reset(seed=seed)
+        if self.source_zone:
+            from CybORG.Agents.Wrappers.BlueFixedActionWrapper import BlueFixedActionWrapper
+
+            # Read only the public action labels for each owner. The wrapper
+            # must use the episode just initialized, without a second reset.
+            fixed = BlueFixedActionWrapper(self.wrapper.env)
+            for owner, agent in self.agents.items():
+                agent.core.bridge.memory.bind_action_labels(fixed.action_labels(owner))
         return observations
 
     def decide(self, observations):
@@ -158,13 +171,17 @@ class ReCAPTeam:
         return self.wrapper.last_official_reward_components
 
 
-def build_team(env, *, policy_seed, episode_id="recap", horizon=500, base_seed=None):
+def build_team(
+    env, *, policy_seed, episode_id="recap", horizon=500, base_seed=None, source_zone=True
+):
     """Build an uninitialized ReCAP team for an Enterprise scenario.
 
     Set horizon to the scenario's steps parameter. Each agent receives
     policy_seed plus its zero-based index. Patrol ties use base_seed, which
     defaults to policy_seed. The reference evaluations set base_seed to the
     environment seed and use 500 steps (499 action decisions per owner).
+    Set source_zone=False to reproduce version 1.0.0 without inferring
+    incoming directions for scans with unidentified remote hosts.
     """
     return ReCAPTeam(
         env,
@@ -172,4 +189,5 @@ def build_team(env, *, policy_seed, episode_id="recap", horizon=500, base_seed=N
         base_seed=base_seed,
         episode_id=episode_id,
         horizon=horizon,
+        source_zone=source_zone,
     )

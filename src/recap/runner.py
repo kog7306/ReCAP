@@ -21,7 +21,7 @@ def _seed(value):
     return seed
 
 
-def create_team(env_seed, policy_seed, global_seed):
+def create_team(env_seed, policy_seed, global_seed, *, source_zone=True):
     """Construct the fixed scenario and a fresh team. Call team.reset(env_seed) next.
 
     The upstream simulator uses Python and NumPy process-wide random streams.
@@ -42,7 +42,7 @@ def create_team(env_seed, policy_seed, global_seed):
         steps=TRANSITIONS + 1,
     )
     env = CybORG(scenario, seed=env_seed)
-    return build_team(env, policy_seed=policy_seed, base_seed=env_seed)
+    return build_team(env, policy_seed=policy_seed, base_seed=env_seed, source_zone=source_zone)
 
 
 def run_episode(*, env_seed, policy_seed, global_seed, steps=TRANSITIONS):

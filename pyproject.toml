@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "recap-cage4"
-version = "1.0.0"
+version = "1.1.0"
 description = "Response-first, Coverage-aware Patrol for the CAGE Challenge 4 simulator"
 readme = "README.md"
 requires-python = ">=3.10,<3.12"
@@ -15,6 +15,15 @@ dependencies = [
     "numpy==1.26.4",
     "pygame==2.5.2",
     "setuptools==70.3.0",
+    # The pinned CAGE4 Wrappers package imports its visualization and RLlib
+    # adapters at import time, even when only public action labels are used.
+    "prettytable==3.9.0",
+    "matplotlib==3.8.2",
+    "ray[rllib]==2.9.3",
+    "pyarrow==14.0.2",
+    "pandas==2.3.3",
+    "grpcio>=1.42,<2",
+    "protobuf>=3.20.3,<6",
 ]
 
 [project.scripts]

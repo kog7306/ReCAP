@@ -1,4 +1,4 @@
-"""Replay a published regression fixture from the original CAGE4 evaluation.
+"""Replay the 1.0.0 regression fixture with source-zone inference disabled.
 
 Run from an installed checkout with PYTHONHASHSEED=0:
     python -m unittest discover -s tests -p parity_episode.py
@@ -60,7 +60,9 @@ class EpisodeParity(unittest.TestCase):
             "0",
             "Set PYTHONHASHSEED=0 before starting the Python interpreter.",
         )
-        team = create_team(env_seed=ENV_SEED, policy_seed=POLICY_SEED, global_seed=GLOBAL_SEED)
+        team = create_team(
+            env_seed=ENV_SEED, policy_seed=POLICY_SEED, global_seed=GLOBAL_SEED, source_zone=False
+        )
         observations = team.reset(ENV_SEED)
         self.assertEqual(set(observations), set(OWNERS))
         controller = team.wrapper.env.environment_controller

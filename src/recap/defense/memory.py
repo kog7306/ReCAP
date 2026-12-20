@@ -7,6 +7,7 @@ from .common import canonical, require, sha
 from .config import FRESHNESS_TICKS
 from .lawful import host_zone, mission_pair_allowed
 from .signals import extract_signals
+from .source_zones import SourceZones
 
 SCHEMA = "recap.defender-memory.v2"
 MAX_HOSTS, MAX_DIRECTIONS, MAX_RECENT, MAX_BYTES = 256, 81, 32, 1024 * 1024
@@ -78,6 +79,12 @@ class DefenderMemory:
         self.hosts, self.directions, self.peers, self.clock = {}, {}, {}, {}
         self.pending, self.recent_actions = None, []
         self.last_receipt_sha256 = None
+        self._source_zones = None
+
+    def bind_action_labels(self, labels):
+        """Bind this owner's public traffic directions once before the first observation."""
+        require(self.tick == -1 and self._source_zones is None, "Labels already bound or in use")
+        self._source_zones = SourceZones(self.owner, labels)
 
     def _ensure_host(self, host):
         require(type(host) is str and host_zone(host) is not None, "lawful host key")
@@ -374,15 +381,28 @@ class DefenderMemory:
             ]
             direction["peer_claim"] = claims[0] if claims else None
         for tag in signals["tags"]:
-            if tag["kind"] not in ("ATTACKER_HOST", "GREEN_BLOCKED_ECHO"):
+            kind = tag["kind"]
+            if kind == "SCANNED":
+                # An unresolved, first-seen scan can update one direction only.
+                # Known hosts already contribute through ATTACKER_HOST.
+                if (
+                    self._source_zones is None
+                    or st["terminal"]
+                    or tag["remote_host_known"]
+                    or not tag["new_fingerprint"]
+                ):
+                    continue
+                key = self._source_zones.direction(tag["remote_address"], host_zone(tag["host"]))
+            elif kind in ("ATTACKER_HOST", "GREEN_BLOCKED_ECHO"):
+                key = canonical(
+                    {"from_zone": tag.get("from_zone"), "to_owned_zone": tag.get("to_owned_zone")}
+                )
+            else:
                 continue
-            key = canonical(
-                {"from_zone": tag.get("from_zone"), "to_owned_zone": tag.get("to_owned_zone")}
-            )
             if key not in self.directions:
                 continue
             row = self.directions[key]
-            if tag["kind"] == "ATTACKER_HOST":
+            if kind in ("ATTACKER_HOST", "SCANNED"):
                 old = row["attacker_from_zone_tick"]
                 row["attacker_from_zone_tick"] = max(
                     tag["first_seen"], old if old is not None else -1

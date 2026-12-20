@@ -14,3 +14,4 @@ dist/
 *.log
 .env
 runs/
+.venv-analysis/

@@ -1,10 +1,24 @@
 # ReCAP — Response-first, Coverage-aware Patrol
 
-[Python example](examples/run_team.py) · [Policy reference](docs/POLICY.md)
+[Reproduce the paper](reproduction/README.md) · [Python example](examples/run_team.py) · [Policy reference](docs/POLICY.md)
 
 ReCAP is a rule-based Blue team for the [CAGE Challenge 4 Enterprise simulator](https://github.com/cage-challenge/cage-challenge-4). Each of five defenders responds to local evidence, reserves time to reopen required communication paths, and uses eligible idle decisions for inspection. Patrol prioritizes uninspected hosts and then the oldest completed inspection.
 
 The package runs on a CPU. It requires no training data, checkpoint or private experiment directory.
+
+## ReCAP 1.1.0 and the paper
+
+This release accompanies *ReCAP: Evidence-Guided Host Restoration for Attack Delay and Mission Availability*. A successful restoration starts a new evidence cycle while preserving the time of the last completed inspection. The agent can act on a file confirmed after recovery even if it encountered that file in a previous cycle.
+
+This version also resolves a previously unidentified source zone when a new scan matches exactly one direction in the owner's public action labels. The decision uses the same priority, freshness and mission-traffic rules as the other direction evidence. Version 1.0.0 omitted this step. The [policy reference](docs/POLICY.md) describes how to reproduce the earlier behavior.
+
+| Task | Inputs | Instructions |
+|---|---|---|
+| Recalculate Tables 7–9 and Figures 2–4 | Included per-episode data, Python 3.12 | [Statistical analysis and plots](reproduction/README.md) |
+| Check a simulated episode and its actions | Python 3.10, pinned CAGE4 | [Episode checks](#check-reproducibility) |
+| Run the five-agent policy with other seeds | Python 3.10, pinned CAGE4 | [Quick start](#quick-start) |
+
+Use separate environments for the simulator and the statistical analysis. The CAGE4 wrapper for public action labels imports RLlib and visualization packages, which the simulator environment installs. No model fitting is required.
 
 ## Quick start
 
@@ -69,32 +83,46 @@ To supply an existing compatible Enterprise environment, call `from recap import
 
 ## Check reproducibility
 
+Run these from the repository root in the simulator environment.
+
 ```bash
 python -m unittest discover -s tests -v
-PYTHONHASHSEED=0 python -m unittest discover -s tests -p parity_episode.py -v
+PYTHONHASHSEED=0 python scripts/replay.py TEST001
+PYTHONHASHSEED=0 python scripts/replay.py R87054
+PYTHONHASHSEED=0 python scripts/replay.py R87061 --arm O0
+PYTHONHASHSEED=0 python scripts/replay.py R87061 --arm HISTORY
+PYTHONHASHSEED=0 python scripts/patrol_checks.py TEST001 --case D8
 ```
 
-The first command runs fast, simulator-independent unit tests. The second replays one full technical fixture and compares five SHA-256 digests with the research implementation. It covers the five owners' observations, controls and messages, simulator-side action occupancy and inspection targets, reward components and terminal observations.
+Each replay runs 499 transitions and returns a nonzero exit code if a checked outcome or the digest of the five agents' actions and messages differs from the archived record. The observer measures simulator outcomes separately. Its results never enter policy inputs.
 
-To print the fixture's summary directly, run
+| Episode | Expected result |
+|---|---|
+| TEST001, ReCAP | Five Block starts, one Allow, 45 Restore starts, reward −100 |
+| R87054, ReCAP | Successful Impacts at ticks 110 and 253, nine unavailable ticks |
+| R87061, O0 | Second Impact at tick 298, weighted local-work loss 263 |
+| R87061, History | Second Impact at tick 298, weighted local-work loss 141 |
+
+See the [study guide](reproduction/README.md) for the full seed lists, policy contrasts, randomized replicates, comparison data and bootstrap calculations. External policy means use the included records. New simulations of those policies require their separate implementations and checkpoints.
+
+The earlier technical regression fixture uses `source_zone=False` and an independent seed outside the paper samples. Run it separately.
 
 ```bash
-PYTHONHASHSEED=0 python -m recap --seed 1011898873 --policy-seed 1711983438 --global-seed 1984927156
+PYTHONHASHSEED=0 python -m unittest discover -s tests -p parity_episode.py -v
 ```
-
-The reference episode has a team return of **−156**, 1,092 Analyse starts and 48 Restore starts. This seed is a regression fixture, separate from the evaluation sample used to estimate performance.
 
 ## Troubleshooting
 
 - **Missing CybORG**. Activate the same virtual environment used for installation, run the setup script and restart Python. An unrelated package with the same import name is incompatible.
 - **Wrong revision or package path**. Use a clean checkout and inspect `python -c "import CybORG; print(CybORG.__file__)"`. An existing `PYTHONPATH` entry may take precedence.
-- **Unexpected regression result**. Verify the Python version, fixed Git revision and three seeds. Run the full test in a new process with `PYTHONHASHSEED=0`. The expected digests live in [the fixture](tests/parity_episode.py).
+- **Unexpected regression result**. Verify the Python version, fixed Git revision and three seeds. Run the full test in a new process with `PYTHONHASHSEED=0`. The paper control digests are in [episodes.csv](reproduction/data/episodes.csv). The [legacy fixture](tests/parity_episode.py) has its own digests.
 - **No GitHub access**. Supply a previously obtained checkout with `--source`. Python package dependencies must also be available locally or from your package index.
 
 ## Repository guide
 
 | File | Responsibility |
 |---|---|
+| [study](src/recap/study) | Research-only controls, mission and event measurement |
 | [runner.py](src/recap/runner.py) | Scenario factory, CLI, episode summaries |
 | [adapter.py](src/recap/adapter.py) and [transport](src/recap/transport/) | Five-agent lifecycle, local observation ledgers, legal actions and messages |
 | [controller.py](src/recap/controller.py) | Scheduling, completion history, patrol selection and acknowledgements |

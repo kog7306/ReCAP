@@ -254,6 +254,7 @@ def extract_signals(packet, history):
                     pointer,
                     remote_host=remote,
                     remote_host_known=remote is not None,
+                    remote_address=connection["remote_address"],
                 )
                 if remote is not None:
                     add(

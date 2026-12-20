@@ -4,4 +4,4 @@ from .adapter import ReCAPTeam, build_team
 from .controller import PatrolPolicy
 
 __all__ = ["ReCAPTeam", "PatrolPolicy", "build_team"]
-__version__ = "1.0.0"
+__version__ = "1.1.0"
